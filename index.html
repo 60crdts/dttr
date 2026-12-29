@@ -76,6 +76,7 @@
   }
 
   #score {
+    grid-column: 2;
     color: #fff;
     font-size: 28px;
     font-weight: 700;
@@ -84,7 +85,7 @@
 
   #grid-wrap { position: relative; }
 
-  #game-over {
+  .overlay {
     position: absolute;
     inset: 0;
     display: flex;
@@ -97,20 +98,20 @@
     color: #fff;
   }
 
-  #game-over[hidden] { display: none; }
+  .overlay[hidden] { display: none; }
 
-  #game-over h1 {
+  .overlay h1 {
     margin: 0;
     font-size: 36px;
   }
 
-  #game-over p {
+  .overlay p {
     margin: 0;
     font-size: 18px;
     color: #aab3d0;
   }
 
-  #restart {
+  .overlay button {
     margin-top: 8px;
     padding: 10px 22px;
     border: 0;
@@ -123,7 +124,24 @@
     cursor: pointer;
   }
 
-  #rotate {
+  #top-scores {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    font-size: 20px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  #top-scores li {
+    display: flex;
+    justify-content: space-between;
+    gap: 48px;
+    padding: 4px 0;
+  }
+
+  #top-scores li span:first-child { color: #aab3d0; }
+
+  #trophy {
     width: 40px;
     height: 40px;
     padding: 8px;
@@ -132,12 +150,13 @@
     background: var(--panel);
     color: #aab3d0;
     cursor: pointer;
-    justify-self: start;
+    grid-column: 3;
+    justify-self: end;
   }
 
-  #rotate:hover { color: #fff; }
+  #trophy:hover { color: #fff; }
 
-  #rotate svg {
+  #trophy svg {
     display: block;
     width: 100%;
     height: 100%;
@@ -200,20 +219,30 @@
 <body>
   <div id="board">
     <div id="top">
-      <button id="rotate" type="button" aria-label="Rotate grid" title="Rotate grid">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-          <polyline points="23 4 23 10 17 10"/>
-          <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/>
+      <div id="score" aria-label="Score">0</div>
+      <button id="trophy" type="button" aria-label="High scores" title="High scores">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/>
+          <path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/>
+          <path d="M4 22h16"/>
+          <path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/>
+          <path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/>
+          <path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/>
         </svg>
       </button>
-      <div id="score" aria-label="Score">0</div>
     </div>
     <div id="grid-wrap">
       <div id="grid"></div>
-      <div id="game-over" hidden>
+      <div id="game-over" class="overlay" hidden>
         <h1>Game over</h1>
         <p>Score: <span id="final-score">0</span></p>
         <button id="restart" type="button">New game</button>
+      </div>
+      <div id="scores" class="overlay" hidden>
+        <h1>Top scores</h1>
+        <ol id="top-scores"></ol>
+        <p>Current score: <span id="current-score">0</span></p>
+        <button id="close-scores" type="button">Close</button>
       </div>
     </div>
   </div>
@@ -336,8 +365,51 @@
     }
   }
 
-  let busy = false; // a drag or a rotation is in progress, or the game is over
+  let busy = false; // a drag is in progress, or the game is over
   let score = 0;    // total number of blocks placed
+
+  const SCORES_KEY = 'dttr-top-scores';
+  const scoresEl = document.getElementById('scores');
+
+  // The best three scores of finished games, highest first.
+  function loadTopScores() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(SCORES_KEY));
+      return Array.isArray(saved) ? saved.filter(Number.isFinite).slice(0, 3) : [];
+    } catch {
+      return [];
+    }
+  }
+
+  function saveTopScore(value) {
+    if (value <= 0) return;
+    const top = [...loadTopScores(), value].sort((a, b) => b - a).slice(0, 3);
+    try {
+      localStorage.setItem(SCORES_KEY, JSON.stringify(top));
+    } catch {
+      // Storage unavailable (e.g. private browsing): scores just aren't kept.
+    }
+  }
+
+  function toggleScores() {
+    if (scoresEl.hidden) {
+      const top = loadTopScores();
+      document.getElementById('top-scores').replaceChildren(...[0, 1, 2].map(i => {
+        const li = document.createElement('li');
+        const rank = document.createElement('span');
+        const value = document.createElement('span');
+        rank.textContent = `${i + 1}.`;
+        value.textContent = top[i] ?? '–';
+        li.append(rank, value);
+        return li;
+      }));
+      document.getElementById('current-score').textContent = score;
+    }
+    scoresEl.hidden = !scoresEl.hidden;
+  }
+
+  document.getElementById('trophy').addEventListener('click', toggleScores);
+  document.getElementById('close-scores').addEventListener('click', toggleScores);
 
   const scoreEl = document.getElementById('score');
   const gameOverEl = document.getElementById('game-over');
@@ -347,21 +419,19 @@
     scoreEl.textContent = score;
   }
 
-  // Whether the shape fits somewhere on the grid. The grid can be rotated
-  // freely, which is the same as trying the shape in each of its rotations.
+  // Whether the shape fits somewhere on the grid.
   function canPlace(shape) {
-    return rotationsOf(shape).some(rotated => {
-      for (let row = 0; row < SIZE; row++)
-        for (let col = 0; col < SIZE; col++)
-          if (footprint(rotated, row, col)) return true;
-      return false;
-    });
+    for (let row = 0; row < SIZE; row++)
+      for (let col = 0; col < SIZE; col++)
+        if (footprint(shape, row, col)) return true;
+    return false;
   }
 
   function checkGameOver() {
     const pieces = [...document.querySelectorAll('.piece')];
     if (pieces.some(piece => canPlace(piece.shape))) return;
     busy = true;
+    saveTopScore(score);
     document.getElementById('final-score').textContent = score;
     gameOverEl.hidden = false;
   }
@@ -377,27 +447,13 @@
 
   document.getElementById('restart').addEventListener('click', newGame);
 
-  // Turn the grid and everything on it a quarter turn clockwise.
-  async function rotateGrid() {
-    if (busy) return;
-    busy = true;
-    await grid.animate({ transform: ['none', 'rotate(90deg)'] }, { duration: 250, easing: 'ease-in-out' }).finished;
-    const colors = cells.map(cell => isFilled(cell) ? cell.style.getPropertyValue('--color') : null);
-    cells.forEach((cell, n) => {
-      const r = Math.floor(n / SIZE), c = n % SIZE;
-      setCell(cell, colors[(SIZE - 1 - c) * SIZE + r]);
-    });
-    busy = false;
-  }
-
-  document.getElementById('rotate').addEventListener('click', rotateGrid);
-
   function startDrag(e) {
     const slot = e.currentTarget;
     const piece = slot.querySelector('.piece');
     if (!piece || busy || e.button !== 0) return;
     e.preventDefault();
     busy = true;
+    scoresEl.hidden = true;
 
     const shape = piece.shape;
     const origin = cells[0].getBoundingClientRect();
