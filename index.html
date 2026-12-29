@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>Drag &amp; Drop Blocks</title>
+<style>
+  :root {
+    --board: min(92vw, 60vh, 520px);
+    --gap: 3px;
+    --pad: 6px;
+    --cell: calc((var(--board) - 2 * var(--pad) - 9 * var(--gap)) / 10);
+    --bg: #12141c;
+    --panel: #1c2030;
+    --empty: #272c40;
+    --hover: #3d4666;
+  }
+
+  * { box-sizing: border-box; }
+
+  html, body {
+    height: 100%;
+    margin: 0;
+  }
+
+  body {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: calc(var(--board) * 0.05);
+    background: var(--bg);
+    font-family: system-ui, sans-serif;
+    overscroll-behavior: none;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  #grid {
+    width: var(--board);
+    height: var(--board);
+    padding: var(--pad);
+    display: grid;
+    grid-template-columns: repeat(10, 1fr);
+    grid-template-rows: repeat(10, 1fr);
+    gap: var(--gap);
+    background: var(--panel);
+    border-radius: 10px;
+  }
+
+  .cell {
+    background: var(--empty);
+    border-radius: 4px;
+  }
+
+  .cell.hover { background: var(--hover); }
+
+  .cell.filled,
+  .block {
+    background: var(--color);
+    border-radius: 4px;
+    box-shadow:
+      inset 0 3px 0 rgb(255 255 255 / 0.28),
+      inset 0 -3px 0 rgb(0 0 0 / 0.22);
+  }
+
+  #tray {
+    width: var(--board);
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: calc(var(--board) * 0.04);
+  }
+
+  .slot {
+    aspect-ratio: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--panel);
+    border-radius: 10px;
+  }
+
+  .block {
+    width: var(--cell);
+    height: var(--cell);
+    cursor: grab;
+    touch-action: none;
+  }
+
+  .block.dragging {
+    position: fixed;
+    left: 0;
+    top: 0;
+    z-index: 10;
+    cursor: grabbing;
+    pointer-events: none;
+    opacity: 0.9;
+  }
+</style>
+</head>
+<body>
+  <div id="grid"></div>
+  <div id="tray">
+    <div class="slot"></div>
+    <div class="slot"></div>
+    <div class="slot"></div>
+  </div>
+
+<script>
+  const SIZE = 10;
+  const COLORS = ['#ef5350', '#ffa726', '#ffee58', '#66bb6a', '#29b6f6', '#7e57c2', '#ec407a'];
+
+  const grid = document.getElementById('grid');
+  const slots = [...document.querySelectorAll('.slot')];
+
+  for (let i = 0; i < SIZE * SIZE; i++) {
+    const cell = document.createElement('div');
+    cell.className = 'cell';
+    grid.appendChild(cell);
+  }
+
+  function spawnBlocks() {
+    for (const slot of slots) {
+      const block = document.createElement('div');
+      block.className = 'block';
+      block.style.setProperty('--color', COLORS[Math.floor(Math.random() * COLORS.length)]);
+      block.addEventListener('pointerdown', startDrag);
+      slot.appendChild(block);
+    }
+  }
+
+  // The empty cell under the centre of the dragged block, if any.
+  function cellAt(x, y) {
+    const cell = document.elementFromPoint(x, y)?.closest('.cell');
+    return cell && !cell.classList.contains('filled') ? cell : null;
+  }
+
+  function startDrag(e) {
+    if (e.button !== 0) return;
+    e.preventDefault();
+
+    const block = e.currentTarget;
+    const size = block.getBoundingClientRect().width;
+    // On touch screens, lift the block above the finger so it stays visible.
+    const lift = e.pointerType === 'touch' ? size * 1.5 : 0;
+    let target = null;
+
+    block.setPointerCapture(e.pointerId);
+    block.classList.add('dragging');
+
+    function move(ev) {
+      const x = ev.clientX;
+      const y = ev.clientY - lift;
+      block.style.transform = `translate(${x - size / 2}px, ${y - size / 2}px)`;
+
+      const cell = cellAt(x, y);
+      if (cell !== target) {
+        target?.classList.remove('hover');
+        cell?.classList.add('hover');
+        target = cell;
+      }
+    }
+
+    function end(ev) {
+      block.removeEventListener('pointermove', move);
+      block.removeEventListener('pointerup', end);
+      block.removeEventListener('pointercancel', end);
+      target?.classList.remove('hover');
+
+      if (target && ev.type === 'pointerup') {
+        target.classList.add('filled');
+        target.style.setProperty('--color', block.style.getPropertyValue('--color'));
+        block.remove();
+        if (!document.querySelector('.slot .block')) spawnBlocks();
+      } else {
+        // Not dropped on a free cell: snap back into its box.
+        block.classList.remove('dragging');
+        block.style.transform = '';
+      }
+    }
+
+    block.addEventListener('pointermove', move);
+    block.addEventListener('pointerup', end);
+    block.addEventListener('pointercancel', end);
+    move(e);
+  }
+
+  spawnBlocks();
+</script>
+</body>
+</html>
