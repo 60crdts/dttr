@@ -80,20 +80,31 @@
     border-radius: 10px;
   }
 
-  .block {
-    width: var(--cell);
-    height: var(--cell);
+  .slot {
     cursor: grab;
     touch-action: none;
   }
 
-  .block.dragging {
+  .slot:empty { cursor: default; }
+
+  /* A piece is a small grid of blocks; shown at half size in the tray. */
+  .piece {
+    --unit: calc(var(--cell) * 0.5);
+    --pgap: calc(var(--gap) * 0.5);
+    display: grid;
+    grid-auto-columns: var(--unit);
+    grid-auto-rows: var(--unit);
+    gap: var(--pgap);
+    pointer-events: none;
+  }
+
+  .piece.dragging {
+    --unit: var(--cell);
+    --pgap: var(--gap);
     position: fixed;
     left: 0;
     top: 0;
     z-index: 10;
-    cursor: grabbing;
-    pointer-events: none;
     opacity: 0.9;
   }
 </style>
@@ -109,83 +120,160 @@
 <script>
   const SIZE = 10;
   const COLORS = ['#ef5350', '#ffa726', '#ffee58', '#66bb6a', '#29b6f6', '#7e57c2', '#ec407a'];
+  const MAX_PER_ROUND = { easy: Infinity, medium: 2, hard: 1 };
+
+  const bar = n => Array.from({ length: n }, (_, i) => [0, i]);
+
+  // Base shapes as [row, col] lists; every distinct rotation is derived below.
+  const PIECES = [
+    { level: 'easy',   cells: bar(1) },
+    { level: 'easy',   cells: bar(2) },
+    { level: 'easy',   cells: bar(3) },
+    { level: 'easy',   cells: bar(4) },
+    { level: 'medium', cells: bar(5) },
+    { level: 'medium', cells: [[0, 0], [1, 0], [1, 1]] },                  // small corner
+    { level: 'hard',   cells: [[0, 0], [1, 0], [2, 0], [2, 1], [2, 2]] },  // large corner
+    { level: 'hard',   cells: bar(9).map(([, i]) => [Math.floor(i / 3), i % 3]) }, // 3x3
+  ].map(p => ({ level: p.level, rotations: rotationsOf(p.cells) }));
+
+  function rotationsOf(cells) {
+    const seen = new Map();
+    for (let i = 0; i < 4; i++) {
+      const h = Math.max(...cells.map(([r]) => r)) + 1;
+      cells = cells.map(([r, c]) => [c, h - 1 - r]).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+      seen.set(JSON.stringify(cells), cells);
+    }
+    return [...seen.values()];
+  }
+
+  const pick = list => list[Math.floor(Math.random() * list.length)];
+
+  // Three random pieces, respecting the per-round limits on medium and hard ones.
+  function newRound() {
+    const count = { easy: 0, medium: 0, hard: 0 };
+    const round = [];
+    for (let i = 0; i < 3; i++) {
+      const piece = pick(PIECES.filter(p => count[p.level] < MAX_PER_ROUND[p.level]));
+      count[piece.level]++;
+      round.push({ level: piece.level, cells: pick(piece.rotations) });
+    }
+    // Shuffle so the limits don't bias which box a hard piece shows up in.
+    for (let i = round.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [round[i], round[j]] = [round[j], round[i]];
+    }
+    return round;
+  }
 
   const grid = document.getElementById('grid');
   const slots = [...document.querySelectorAll('.slot')];
+  const cells = [];
 
   for (let i = 0; i < SIZE * SIZE; i++) {
     const cell = document.createElement('div');
     cell.className = 'cell';
     grid.appendChild(cell);
+    cells.push(cell);
   }
 
-  function spawnBlocks() {
-    for (const slot of slots) {
-      const block = document.createElement('div');
-      block.className = 'block';
-      block.style.setProperty('--color', COLORS[Math.floor(Math.random() * COLORS.length)]);
-      block.addEventListener('pointerdown', startDrag);
-      slot.appendChild(block);
+  function spawnPieces() {
+    newRound().forEach((shape, i) => {
+      const piece = document.createElement('div');
+      piece.className = 'piece';
+      piece.style.setProperty('--color', pick(COLORS));
+      piece.shape = shape.cells;
+      for (const [r, c] of shape.cells) {
+        const block = document.createElement('div');
+        block.className = 'block';
+        block.style.gridRow = r + 1;
+        block.style.gridColumn = c + 1;
+        piece.appendChild(block);
+      }
+      slots[i].appendChild(piece);
+    });
+  }
+
+  // The grid cells a piece would cover with its top-left at (row, col),
+  // or null if it would stick out of the grid or overlap a filled cell.
+  function footprint(shape, row, col) {
+    const covered = [];
+    for (const [r, c] of shape) {
+      const rr = row + r, cc = col + c;
+      if (rr < 0 || rr >= SIZE || cc < 0 || cc >= SIZE) return null;
+      const cell = cells[rr * SIZE + cc];
+      if (cell.classList.contains('filled')) return null;
+      covered.push(cell);
     }
-  }
-
-  // The empty cell under the centre of the dragged block, if any.
-  function cellAt(x, y) {
-    const cell = document.elementFromPoint(x, y)?.closest('.cell');
-    return cell && !cell.classList.contains('filled') ? cell : null;
+    return covered;
   }
 
   function startDrag(e) {
-    if (e.button !== 0) return;
+    const slot = e.currentTarget;
+    const piece = slot.querySelector('.piece');
+    if (!piece || e.button !== 0) return;
     e.preventDefault();
 
-    const block = e.currentTarget;
-    const size = block.getBoundingClientRect().width;
-    // On touch screens, lift the block above the finger so it stays visible.
-    const lift = e.pointerType === 'touch' ? size * 1.5 : 0;
+    const shape = piece.shape;
+    const origin = cells[0].getBoundingClientRect();
+    const size = origin.width;
+    const pitch = cells[1].getBoundingClientRect().left - origin.left;
+    const rows = Math.max(...shape.map(([r]) => r)) + 1;
+    const cols = Math.max(...shape.map(([, c]) => c)) + 1;
+    const width = (cols - 1) * pitch + size;
+    const height = (rows - 1) * pitch + size;
+    // On touch screens, lift the piece above the finger so it stays visible.
+    const lift = e.pointerType === 'touch' ? height / 2 + size : 0;
     let target = null;
 
-    block.setPointerCapture(e.pointerId);
-    block.classList.add('dragging');
+    slot.setPointerCapture(e.pointerId);
+    piece.classList.add('dragging');
+
+    function highlight(next) {
+      target?.forEach(cell => cell.classList.remove('hover'));
+      next?.forEach(cell => cell.classList.add('hover'));
+      target = next;
+    }
 
     function move(ev) {
-      const x = ev.clientX;
-      const y = ev.clientY - lift;
-      block.style.transform = `translate(${x - size / 2}px, ${y - size / 2}px)`;
+      const left = ev.clientX - width / 2;
+      const top = ev.clientY - lift - height / 2;
+      piece.style.transform = `translate(${left}px, ${top}px)`;
 
-      const cell = cellAt(x, y);
-      if (cell !== target) {
-        target?.classList.remove('hover');
-        cell?.classList.add('hover');
-        target = cell;
-      }
+      const row = Math.round((top - origin.top) / pitch);
+      const col = Math.round((left - origin.left) / pitch);
+      highlight(footprint(shape, row, col));
     }
 
     function end(ev) {
-      block.removeEventListener('pointermove', move);
-      block.removeEventListener('pointerup', end);
-      block.removeEventListener('pointercancel', end);
-      target?.classList.remove('hover');
+      slot.removeEventListener('pointermove', move);
+      slot.removeEventListener('pointerup', end);
+      slot.removeEventListener('pointercancel', end);
+      const dropped = ev.type === 'pointerup' ? target : null;
+      highlight(null);
 
-      if (target && ev.type === 'pointerup') {
-        target.classList.add('filled');
-        target.style.setProperty('--color', block.style.getPropertyValue('--color'));
-        block.remove();
-        if (!document.querySelector('.slot .block')) spawnBlocks();
+      if (dropped) {
+        const color = piece.style.getPropertyValue('--color');
+        for (const cell of dropped) {
+          cell.classList.add('filled');
+          cell.style.setProperty('--color', color);
+        }
+        piece.remove();
+        if (!document.querySelector('.piece')) spawnPieces();
       } else {
-        // Not dropped on a free cell: snap back into its box.
-        block.classList.remove('dragging');
-        block.style.transform = '';
+        // Not dropped on free space: snap back into its box.
+        piece.classList.remove('dragging');
+        piece.style.transform = '';
       }
     }
 
-    block.addEventListener('pointermove', move);
-    block.addEventListener('pointerup', end);
-    block.addEventListener('pointercancel', end);
+    slot.addEventListener('pointermove', move);
+    slot.addEventListener('pointerup', end);
+    slot.addEventListener('pointercancel', end);
     move(e);
   }
 
-  spawnBlocks();
+  for (const slot of slots) slot.addEventListener('pointerdown', startDrag);
+  spawnPieces();
 </script>
 </body>
 </html>
