@@ -10,10 +10,15 @@
     --gap: 3px;
     --pad: 6px;
     --cell: calc((var(--board) - 2 * var(--pad) - 9 * var(--gap)) / 10);
-    --bg: #12141c;
-    --panel: #1c2030;
-    --empty: #272c40;
-    --hover: #3d4666;
+    --bg: #e9e1d2;
+    --panel: #d5c8b0;
+    --empty: #c6b79c;
+    --hover: #a8946f;
+    --wood: #8b5a2b;
+    --wood-light: #a5703c;
+    --wood-dark: #744a22;
+    --ink: #4a3320;
+    --ink-soft: #7a644c;
   }
 
   * { box-sizing: border-box; }
@@ -30,6 +35,7 @@
     justify-content: center;
     gap: calc(var(--board) * 0.05);
     background: var(--bg);
+    color: var(--ink);
     font-family: system-ui, sans-serif;
     overscroll-behavior: none;
     user-select: none;
@@ -55,11 +61,32 @@
 
   .cell.hover { background: var(--hover); }
 
-  .cell.cleared { animation: flash 0.3s ease-out; }
-
-  @keyframes flash {
-    from { background: #fff; }
+  /* Layer over the grid for the line-clearing effects. */
+  #fx {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
   }
+
+  #fx > * {
+    position: absolute;
+    left: 0;
+    top: 0;
+  }
+
+  .ghost {
+    width: var(--cell);
+    height: var(--cell);
+  }
+
+  .star {
+    width: calc(var(--cell) * 0.4);
+    height: calc(var(--cell) * 0.4);
+    background: #e3a72f;
+    clip-path: polygon(50% 0%, 61% 35%, 98% 35%, 68% 57%, 79% 91%, 50% 70%, 21% 91%, 32% 57%, 2% 35%, 39% 35%);
+  }
+
+  .star:nth-child(odd) { background: #f6d77c; }
 
   #board {
     display: flex;
@@ -77,7 +104,6 @@
 
   #score {
     grid-column: 2;
-    color: #fff;
     font-size: 28px;
     font-weight: 700;
     font-variant-numeric: tabular-nums;
@@ -94,8 +120,7 @@
     justify-content: center;
     gap: 12px;
     border-radius: 10px;
-    background: rgb(18 20 28 / 0.85);
-    color: #fff;
+    background: rgb(233 225 210 / 0.92);
   }
 
   .overlay[hidden] { display: none; }
@@ -108,7 +133,7 @@
   .overlay p {
     margin: 0;
     font-size: 18px;
-    color: #aab3d0;
+    color: var(--ink-soft);
   }
 
   .overlay button {
@@ -116,8 +141,8 @@
     padding: 10px 22px;
     border: 0;
     border-radius: 10px;
-    background: #29b6f6;
-    color: #12141c;
+    background: var(--wood);
+    color: #f7efe1;
     font: inherit;
     font-size: 16px;
     font-weight: 700;
@@ -139,7 +164,7 @@
     padding: 4px 0;
   }
 
-  #top-scores li span:first-child { color: #aab3d0; }
+  #top-scores li span:first-child { color: var(--ink-soft); }
 
   #trophy {
     width: 40px;
@@ -148,13 +173,13 @@
     border: 0;
     border-radius: 10px;
     background: var(--panel);
-    color: #aab3d0;
+    color: var(--wood);
     cursor: pointer;
     grid-column: 3;
     justify-self: end;
   }
 
-  #trophy:hover { color: #fff; }
+  #trophy:hover { color: var(--ink); }
 
   #trophy svg {
     display: block;
@@ -162,13 +187,16 @@
     height: 100%;
   }
 
+  /* Every block is the same wood: a brown gradient with faint grain lines. */
   .cell.filled,
   .block {
-    background: var(--color);
+    background:
+      repeating-linear-gradient(8deg, rgb(0 0 0 / 0.07) 0 1px, transparent 1px 6px),
+      linear-gradient(135deg, var(--wood-light), var(--wood) 55%, var(--wood-dark));
     border-radius: 4px;
     box-shadow:
-      inset 0 3px 0 rgb(255 255 255 / 0.28),
-      inset 0 -3px 0 rgb(0 0 0 / 0.22);
+      inset 0 2px 0 rgb(255 255 255 / 0.25),
+      inset 0 -3px 0 rgb(0 0 0 / 0.25);
   }
 
   #tray {
@@ -185,9 +213,6 @@
     justify-content: center;
     background: var(--panel);
     border-radius: 10px;
-  }
-
-  .slot {
     cursor: grab;
     touch-action: none;
   }
@@ -233,6 +258,7 @@
     </div>
     <div id="grid-wrap">
       <div id="grid"></div>
+      <div id="fx"></div>
       <div id="game-over" class="overlay" hidden>
         <h1>Game over</h1>
         <p>Score: <span id="final-score">0</span></p>
@@ -254,7 +280,6 @@
 
 <script>
   const SIZE = 10;
-  const COLORS = ['#ef5350', '#ffa726', '#ffee58', '#66bb6a', '#29b6f6', '#7e57c2', '#ec407a'];
   const MAX_PER_ROUND = { easy: Infinity, medium: 2, hard: 1 };
 
   const bar = n => Array.from({ length: n }, (_, i) => [0, i]);
@@ -315,7 +340,6 @@
     newRound().forEach((shape, i) => {
       const piece = document.createElement('div');
       piece.className = 'piece';
-      piece.style.setProperty('--color', pick(COLORS));
       piece.shape = shape.cells;
       for (const [r, c] of shape.cells) {
         const block = document.createElement('div');
@@ -344,10 +368,71 @@
 
   const isFilled = cell => cell.classList.contains('filled');
 
-  function setCell(cell, color) {
-    cell.classList.toggle('filled', !!color);
-    if (color) cell.style.setProperty('--color', color);
-    else cell.style.removeProperty('--color');
+  const setCell = (cell, filled) => cell.classList.toggle('filled', filled);
+
+  const fx = document.getElementById('fx');
+  const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+
+  // Add a short-lived element to the effects layer and remove it when its animation ends.
+  function effect(className, x, y, keyframes, options) {
+    const el = document.createElement('div');
+    el.className = className;
+    fx.appendChild(el);
+    const at = `translate(${x}px, ${y}px) `;
+    el.animate(keyframes.map(k => ({ ...k, transform: at + k.transform })), { easing: 'ease-out', fill: 'forwards', ...options })
+      .finished.then(() => el.remove());
+  }
+
+  // The block in this cell shrinks away and a few stars fly out of it.
+  function dissolve(cell) {
+    const size = cell.offsetWidth;
+    const x = cell.offsetLeft, y = cell.offsetTop;
+    effect('block ghost', x, y, [
+      { transform: 'scale(1)', opacity: 1 },
+      { transform: 'scale(0.2) rotate(20deg)', opacity: 0 },
+    ], { duration: 300 });
+    if (reducedMotion.matches) return;
+
+    const star = size * 0.4;
+    const cx = x + (size - star) / 2, cy = y + (size - star) / 2;
+    for (let i = 0; i < 3; i++) {
+      const angle = Math.random() * 2 * Math.PI;
+      const dist = size * (0.5 + Math.random());
+      const dx = Math.cos(angle) * dist, dy = Math.sin(angle) * dist;
+      const spin = Math.random() * 360 - 180;
+      effect('star', cx, cy, [
+        { transform: 'scale(0.3)', opacity: 1 },
+        { transform: `translate(${dx * 0.7}px, ${dy * 0.7}px) rotate(${spin * 0.7}deg) scale(1)`, opacity: 1, offset: 0.4 },
+        { transform: `translate(${dx}px, ${dy}px) rotate(${spin}deg) scale(0)`, opacity: 0 },
+      ], { duration: 500 + Math.random() * 300, delay: Math.random() * 120 });
+    }
+  }
+
+  let audio = null;
+
+  // A short rising chime, one extra note per additional line cleared.
+  function playClearSound(lineCount) {
+    try {
+      audio ??= new (window.AudioContext || window.webkitAudioContext)();
+      audio.resume();
+      const notes = [783.99, 987.77, 1174.66, 1567.98, 1975.53, 2349.32]; // G5 B5 D6 G6 B6 D7
+      const count = Math.min(notes.length, 2 + lineCount);
+      for (let i = 0; i < count; i++) {
+        const start = audio.currentTime + i * 0.07;
+        const osc = audio.createOscillator();
+        const gain = audio.createGain();
+        osc.type = 'triangle';
+        osc.frequency.value = notes[i];
+        gain.gain.setValueAtTime(0, start);
+        gain.gain.linearRampToValueAtTime(0.18, start + 0.01);
+        gain.gain.exponentialRampToValueAtTime(0.001, start + 0.45);
+        osc.connect(gain).connect(audio.destination);
+        osc.start(start);
+        osc.stop(start + 0.5);
+      }
+    } catch {
+      // No audio available: the game stays silent.
+    }
   }
 
   // Empty every completely filled row and column.
@@ -358,11 +443,13 @@
       lines.push(cells.filter((_, n) => n % SIZE === i));      // column i
     }
     // Find all full lines first, so a cell shared by a row and a column counts for both.
-    for (const cell of new Set(lines.filter(line => line.every(isFilled)).flat())) {
-      setCell(cell, null);
-      cell.classList.add('cleared');
-      cell.addEventListener('animationend', () => cell.classList.remove('cleared'), { once: true });
+    const full = lines.filter(line => line.every(isFilled));
+    if (!full.length) return;
+    for (const cell of new Set(full.flat())) {
+      setCell(cell, false);
+      dissolve(cell);
     }
+    playClearSound(full.length);
   }
 
   let busy = false; // a drag is in progress, or the game is over
@@ -437,7 +524,7 @@
   }
 
   function newGame() {
-    for (const cell of cells) setCell(cell, null);
+    for (const cell of cells) setCell(cell, false);
     document.querySelectorAll('.piece').forEach(piece => piece.remove());
     setScore(0);
     spawnPieces();
@@ -495,8 +582,7 @@
       busy = false;
 
       if (dropped) {
-        const color = piece.style.getPropertyValue('--color');
-        for (const cell of dropped) setCell(cell, color);
+        for (const cell of dropped) setCell(cell, true);
         setScore(score + dropped.length);
         clearLines();
         piece.remove();
