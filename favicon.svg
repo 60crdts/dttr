@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <defs>
+    <linearGradient id="wood" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#a5703c"/>
+      <stop offset="0.55" stop-color="#8b5a2b"/>
+      <stop offset="1" stop-color="#744a22"/>
+    </linearGradient>
+    <g id="block">
+      <rect width="14" height="14" rx="2" fill="url(#wood)"/>
+      <path d="M2 0h10a2 2 0 0 1 2 2H0a2 2 0 0 1 2-2z" fill="#fff" opacity="0.3"/>
+      <path d="M0 12h14a2 2 0 0 1-2 2H2a2 2 0 0 1-2-2z" opacity="0.3"/>
+    </g>
+  </defs>
+  <use href="#block" x="1" y="1"/>
+  <use href="#block" x="1" y="17"/>
+  <use href="#block" x="17" y="17"/>
+</svg>
